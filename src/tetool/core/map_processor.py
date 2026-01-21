@@ -21,7 +21,7 @@ from openpyxl.utils import get_column_letter, column_index_from_string
 from openpyxl.styles import Font
 from collections import defaultdict
 
-from logging_config import setup_logger
+from tetool.config.logging import setup_logger
 logger = setup_logger(
                 name = "MapAnalysis",
                 log_file = "app.log",
@@ -337,6 +337,9 @@ class MapAnalysis():
             worksheet.column_dimensions[col_letter].width = width + 2
         
 if __name__ == '__main__':
+    main()
+
+def main():
     script_dir = os.path.dirname(os.path.realpath(sys.argv[0]))
     golden_map = 'E-FAB071000-1031-T-3_RT_NEWCAL.xlsx'
     overlap = ['E-FAB071000-1101-T-3_HT_NEWCAL.xlsx','E-FAB071000-122R-F-4_CP4_RT.xlsx','E-FAB071000-122H-F-4_CP4_HT.xlsx']
@@ -354,11 +357,18 @@ if __name__ == '__main__':
         elif file:
             overlap_paths.append(file)
 
-    start = MapAnalysis(golden_path=golden_map,
-                overlap_path = overlap_paths
-                )
-    start.map_load(golden_map)
-    for i, file in enumerate(overlap_paths):
-        start.map_load(file)
-    start.correlation_map_build()
-    start.correlation(corr_map)
+    # Check if files exist to avoid crash if they don't (since they are hardcoded examples)
+    if os.path.exists(golden_map):
+        start = MapAnalysis(golden_path=golden_map,
+                    overlap_path = overlap_paths
+                    )
+        start.map_load(golden_map)
+        for i, file in enumerate(overlap_paths):
+            if os.path.exists(file):
+                start.map_load(file)
+            else:
+                logger.warning(f"File not found: {file}")
+        start.correlation_map_build()
+        start.correlation(corr_map)
+    else:
+        logger.warning(f"Golden map not found: {golden_map}. This is expected if running without example data.")

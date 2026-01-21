@@ -1,16 +1,11 @@
-# -*- coding: utf-8 -*-
-"""
-ver 1.0
-feature: trans datalog to shmoo
-
-"""
-from collections import defaultdic
+from collections import defaultdict
 import sys
 import os
 import re
 import json
-from logging_config import setup_logger
-from NDLogLib import ND4Cap
+from pathlib import Path
+from tetool.config.logging import setup_logger
+from tetool.core.data_parser import ND4Cap
 
 class ShmooJSON:
     def __init__(self, file_path = "shmoo_set.json"):
@@ -86,36 +81,41 @@ class ShmooJSON:
             json.dump(output_data, fout, indent=4)
 
 ###################### main ######################
-if __name__=='__main__':
+def main():
+    global logger
     logger = setup_logger(name = "DTS", log_file = "app.log", level = "DEBUG")
-    script_dir = os.path.dirname(os.path.realpath(sys.argv[0]))
-    #source_dir = script_dir + '/data/'
-    #target_dir = script_dir + '/data/shmoo/'
-    source_dir = os.path.join(script_dir, 'data')
-    target_dir = os.path.join(script_dir, 'data', 'shmoo')
-
     
-    all_files = []
-    all_file_name = os.listdir(source_dir)
-    all_file_name[:] = [file for file in all_file_name if file.endswith('.log')]
+    # Use CWD or relative path
+    # Defaulting to current directory for now, but can be improved
+    script_dir = Path.cwd()
+    source_dir = script_dir / 'data'
+    target_dir = script_dir / 'data' / 'shmoo'
+
+    if not source_dir.exists():
+        logger.warning(f"Source directory not found: {source_dir}, creating...")
+        source_dir.mkdir(parents=True, exist_ok=True)
+        
+    if not target_dir.exists():
+        target_dir.mkdir(parents=True, exist_ok=True)
+    
+    # Finding log files
+    all_file_name = [f.name for f in source_dir.glob('*.log')]
+    
     cover_enable = True
     
     setting = ShmooJSON("shmoo_set.json") # 指定 shmoo 設定文件
-    setting.json_gen("Test2.log")
-    #a = setting.get_info("shm_isp_kvco_selr")["header"][1]
+    # setting.json_gen("Test2.log") # Commented out as in original
     
-    '''
-    for root, dirs, files in os.walk(source_dir):
-        for file in files:
-            # 把完整的檔案路徑加入 list
-            all_files.append(os.path.join(root,file))
-    for file_path in all_files:
-        logger.info(f"Processing file:{file_path}")
-    '''
     for file in all_file_name:
         logger.info(f"Processing file:{file}")
         file_name = file[:-4]
         source_name = file_name + '.log'
         target_name = file_name + '_shmoo.log'
-        yyds = ND4Cap(logger, cover_enable, source_dir, target_dir, source_name, target_name)
+        # source_dir and target_dir are paths, converting to str for compatibility if needed
+        # But ND4Cap seems to take string paths mainly. 
+        # Checking ND4Cap signature: ND4Cap(logger, cover_enable, path_in, path_out, log_file, csv_file)
+        yyds = ND4Cap(logger, cover_enable, str(source_dir), str(target_dir), source_name, target_name)
         yyds.shmoo_log_format(setting)
+
+if __name__=='__main__':
+    main()

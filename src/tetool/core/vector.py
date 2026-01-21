@@ -14,8 +14,9 @@ import sys
 import os
 import re
 import Levenshtein
+from pathlib import Path
 
-from logging_config import setup_logger
+from tetool.config.logging import setup_logger
 
 def tstl2_vector(file_source_path, file_target_path, DPINLIST, LCDPINLIST):
     path_list = file_source_path.replace('\\','/').split('/')
@@ -30,7 +31,7 @@ def tstl2_vector(file_source_path, file_target_path, DPINLIST, LCDPINLIST):
         for line in f:
             line = line.strip() # replace space and \n at top&end
             if (line[:2] == '//' or line == ''): continue
-            if ('FORMAT' in line) or ('ASSIGN' in line)：
+            if ('FORMAT' in line) or ('ASSIGN' in line):
                 channel_list = ""
                 if 'FORMAT' in line: format_flag = 1
                 if 'ASSIGN' in line: format_flag = 2
@@ -43,7 +44,7 @@ def tstl2_vector(file_source_path, file_target_path, DPINLIST, LCDPINLIST):
                     tmpstr = tmpstr + line
                 tmpstr = re.sub(r'\;', ' ', tmpstr)
                 if format_flag == 1: tmparr = tmpstr.split(' ')
-                if format_flag == 2: tmparr = tmpstr split(',')
+                if format_flag == 2: tmparr = tmpstr.split(',')
                 ch_list_name = tmparr
                 if format_flag == 1:
                     del tmparr[0]
@@ -56,7 +57,7 @@ def tstl2_vector(file_source_path, file_target_path, DPINLIST, LCDPINLIST):
                     elif key in LCDPINLIST:
                         channel_list = channel_list + str(LCDPINLIST[key][0]) + ","
                     else:
-                        closest_key = min(DPINLIST.key(), key = lambda k: Levenshtein.distance(k, key))
+                        closest_key = min(DPINLIST.keys(), key = lambda k: Levenshtein.distance(k, key))
                         channel_list = channel_list + str(DPINLIST[closest_key][0]) + ","
                         logger.warning(f"There is no {key} in Socket.tdl, closest key is {closest_key}, check it pls")
                     channel_list = channel_list.rstrip(',')
@@ -126,10 +127,10 @@ def header(file_name, fout, channel_list, ch_list_name):
                 tmparr[i] = tmparr[i] + ch_list_name[j][i]
             else:
                 tmparr[i] = tmparr[i] + " "
-        fout.write("\;{:<29} {}\n" .format(" ", tmparr[i]))
+        fout.write("\\;{:<29} {}\n" .format(" ", tmparr[i]))
     fout.write(';---------------------------------------------------------------------------------------\n')
 
-def socket_input(file_source_path = Socket.tdl):
+def socket_input(file_source_path = "Socket.tdl"):
     file_source_path = file_source_path.replace('\\', '/')
     DPINLIST = defaultdict(list)
     LCDPINLIST = defaultdict(list)
@@ -160,23 +161,31 @@ def socket_input(file_source_path = Socket.tdl):
     return DPINLIST, LCDPINLIST
 
 #################### main program ####################
-if __name__ == '__main__':
+def main():
+    global logger
     logger = setup_logger(name = "CvtModule", log_file = "app.log", level = "DEBUG")
 
     #script_dir = os.path.dirname(os.path.abspath(__file__))
-    script_dir = os.path.dirname(os.path.realpath(sys.arvg[0])) # 修正打包後的路徑問題
-    source_dir = script_dir + '/pattern/'
-    target_dir = script_dir + '/pattern/target/'
+    script_dir = Path.cwd()
+    # Using Path logic for consistency
+    source_dir = script_dir / 'pattern'
+    target_dir = script_dir / 'pattern' / 'target'
 
-    DPINLIST, LCDPINLIST = socket_input(script_dir + '/Socket.tdl')
+    socket_file = script_dir / 'Socket.tdl'
+    DPINLIST, LCDPINLIST = socket_input(str(socket_file)) # socket_input likely expects string
 
     all_files = []
-    for root, dirs, files in os.walk(source_dir):
-        for file in files:
-            # 把完整的檔案路徑加入 list
-            if not (file.endswith('.tdl') or file.endswith('.asc')):
-                all_files.append(os.path.join(root, file))
+    if source_dir.exists():
+        for root, dirs, files in os.walk(str(source_dir)):
+            for file in files:
+                # 把完整的檔案路徑加入 list
+                if not (file.endswith('.tdl') or file.endswith('.asc')):
+                    all_files.append(os.path.join(root, file))
+    
     for file_path in all_files:
         logger.info(f"Processing file:{file_path}")
         print(f"Processing file:{file_path}")
         vector_trans(file_path, DPINLIST, LCDPINLIST)
+
+if __name__ == '__main__':
+    main()

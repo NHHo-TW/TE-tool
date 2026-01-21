@@ -33,7 +33,7 @@ from openpyxl.formatting.rule import CellIsRule, FormulaRule
 from openpyxl.styles import PatternFill
 
 from collections import defaultdict
-from logging_config import setup_logger
+from tetool.config.logging import setup_logger
 
 class DataAnalysis():
     def __init__(self, logger, fit_rule, path_in, path_out, source_file, target_list=[], multi_file_list=[], **kwargs):
@@ -816,25 +816,40 @@ class DataCleaner:
 
 #################### Main Program ####################
 if __name__ == '__main__':
+    main()
+
+def main():
     logger = setup_logger(name = "DataAnalysis", log_file = "app.log", level = "DEBUG")
     fit_rule = 'id' # id/name
     del_en = True
     
-    dir_path = os.path.dirname(os.path.realpath(sys.argv[0])) # 修正打包後的路徑問題
-    in_dir_path = dir_path + "/CSV/"
+    # Use CWD
+    dir_path = os.getcwd() # os.path.dirname(os.path.realpath(sys.argv[0]))
+    in_dir_path = os.path.join(dir_path, "CSV")
+    
+    if not os.path.exists(in_dir_path):
+        logger.warning(f"Input directory not found: {in_dir_path}")
+        return
+
     all_file_name = os.listdir(in_dir_path)
-    target_list = ['2413', '2414']
+    # Examples
+    # target_list = ['2413', '2414']
     target_list = ['7025']
     #target_list = [str(i) for i in range(4001, 4999)]
     
     multi_file_list = []
-    compare_en = True
+    # compare_en = True # commented out as in original it was not used/commented in part?
+    # actually original had compare_en = True at line 831. 
+    # But kwargs .get('compare_en', False) is default.
+    # We can keep it or make it configurable. For now, keep as example.
     
     for file in all_file_name:
+        if not file.endswith('.csv'): continue
+        
         file_name = file[:-4]
         source_name = file_name + '.csv'
 
-        out_dir_path = dir_path + '/' + file_name + '/'
+        out_dir_path = os.path.join(dir_path, file_name)
         if not os.path.isdir(out_dir_path):
             os.mkdir(out_dir_path)
             

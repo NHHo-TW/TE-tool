@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tetool"
+version = "0.1.0"
+description = "A collection of tools for Test Engineering"
+authors = [
+  { name="NHHo", email="moonnight1109@gmail.com" },
+]
+readme = "README.md"
+requires-python = ">=3.7"
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+]
+dependencies = [
+    "pandas",
+    "numpy",
+    "scipy",
+    "matplotlib",
+    "seaborn",
+    "openpyxl",
+    "Levenshtein",
+]
+
+[project.scripts]
+tetool-shmoo = "tetool.core.shmoo:main"
+tetool-vector = "tetool.core.vector:main"
+tetool-map = "tetool.core.map_processor:main"

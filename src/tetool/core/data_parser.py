@@ -17,7 +17,7 @@ import re
 from time import time
 from decimal import Decimal
 
-from logging_config import setup_logger
+from tetool.config.logging import setup_logger
 
 class ND4Cap():
     def __init__(self, logger, cover_enable,path_in,path_out,log_file,csv_file):
@@ -289,7 +289,7 @@ class ND4Cap():
                     else: #PASS
                         self.res[label] = self.unitTransfer(temp[1])[0] #數據儲存
                         temp_arr1 = [test_id,]
-                        if re.findall('\d+', temp[2]):
+                        if re.findall(r'\d+', temp[2]):
                             temp_arr2 = [self.unitTransfer(temp[2])[0],]
                             self.hlimit.update(dict(zip(temp_arr1,temp_arr2)))
                             temp_arr2 = [self.unitTransfer(temp[3])[0],]
@@ -338,7 +338,7 @@ class ND4Cap():
                     else: #PASS
                         self.res[label] = self.unitTransfer(temp[1])[0] #數據儲存
                         temp_arr1 = [test_id_ex,]
-                        if re.findall('\d+', temp[2]):
+                        if re.findall(r'\d+', temp[2]):
                             temp_arr2 = [self.unitTransfer(temp[2])[0],]
                             self.hlimit.update(dict(zip(temp_arr1,temp_arr2)))
                             temp_arr2 = [self.unitTransfer(temp[3])[0],]

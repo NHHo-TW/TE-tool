@@ -348,40 +348,52 @@ def merge_log_files(file_names, output_file):
 ###############################################################################
 ########### main program ###########
 if __name__=='__main__':
+    main()
+
+def main():
     tester_type = 'ND' # ND/S100
     merge_enb = 0
     
     from time import time
 
-    if tester_type is 'S100':
+    if tester_type == 'S100':
         file_names = [
             'Example.log'
         ]
 
-    if tester_type is 'ND':
-        file_names_base = [
-            'D:\ToolProject\data\PA0407A_GFNL921-F4_CP2.log',
-            'D:\ToolProject\data\PA0407A_GFNL921-F4_CP3.log',
-            'D:\ToolProject\data\PA0407A_GFNL921-F4_CP6.log',
-        ]
+    if tester_type == 'ND':
+        # Default to checking current directory or specific examples
+        # file_names_base = [
+        #     r'D:\ToolProject\data\PA0407A_GFNL921-F4_CP2.log',
+        #     r'D:\ToolProject\data\PA0407A_GFNL921-F4_CP3.log',
+        #     r'D:\ToolProject\data\PA0407A_GFNL921-F4_CP6.log',
+        # ]
+        cwd = os.getcwd()
+        file_names_base = [f for f in os.listdir(cwd) if f.endswith('.log')]
+        if not file_names_base:
+             # Fallback or empty if no logs found in CWD
+             print(f"No .log files found in {cwd}")
+             file_names_base = []
 
         # 指定輸出檔案名稱
         file_names = []
         file_names_output = "merge.log"
         
-        if merge_enb is 1:
+        if merge_enb == 1:
             merge_log_files(file_names_base, file_names_output)
             file_names.append(file_names_output)
 
-        if merge_enb is 0:
+        if merge_enb == 0:
             file_names = file_names_base
     
     for fn in file_names:
         t0 = time() #計時
         print(' => ', fn)
-
-        auto_create(fn, tester_type)
-
+        # Check if file exists before processing
+        if os.path.exists(fn):
+            auto_create(fn, tester_type)
+        else:
+            print(f"File not found: {fn}")
         t1 = time()
         time_counter = format(t1-t0)
         print('END : {:.2f} s'.format(float(time_counter)))
