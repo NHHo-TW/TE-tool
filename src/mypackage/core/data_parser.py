@@ -1,14 +1,13 @@
 # -*- coding: utf-8 -*-
 """
-
+V03 - 資料改用 TEST ID 作為對應輸出參考 (V02 採用 TEST NAME)
+    - 新增 cover_enable 功能，
+V04 - 新增 IM/VM 資料輸出
+V05 - 修復 value 取值問題
+    - 將單位轉換的函式改用字典完成
 V06 - ND4Cap new method - shmoo_log_format
     - rename main program, as a library
     - import logger debug
-V05 - 修復 value 取值問題
-    - 將單位轉換的函式改用字典完成
-V04 - 新增 IM/VM 資料輸出
-V03 - 資料改用 TEST ID 作為對應輸出參考 (V02 採用 TEST NAME)
-    - 新增 cover_enable 功能，
 """
 from collections import defaultdict
 import csv
@@ -562,6 +561,7 @@ if __name__=='__main__':
     dir_path = os.path.dirname(os.path.realpath(sys.argv[0])) # 修正打包後的路徑問題
     in_dir_path = dir_path + "/IN/"
     out_dir_path = dir_path + "/OUT/"
+    
     if not os.path.isdir(out_dir_path):
         os.mkdir(out_dir_path)
     all_file_name = os.listdir(in_dir_path)
