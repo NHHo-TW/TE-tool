@@ -91,21 +91,16 @@ class ND4Cap():
         maes_context_flag  = False             # IM/VM
     
         with open(self.log_file, 'r', encoding='utf-8') as f: #大檔案儲存
-            for line in f:
+            for line_idx, line in enumerate(f):
                 line = line.strip() #replace space and \n at top&end
-    
-                # datetime
-                if 'ADVANTEST DataLog' in line:
-                    all_info = [line.replace(' ADVANTEST DataLog: ','').replace('*','')]
-                    multi_site = {}
-                    pj_context_flag = False
-                    vj_context_flag = False
-                    maes_context_flag  = False
-                    test_item_flag = False
+                if not line:
+                    pre_dut_assign = 1
                     test_item_idx = 0
                     continue
-                elif 'Viewpoint DataLog' in line:
-                    all_info = [line.replace(' Viewpoint DataLog: ','').replace('*','')]
+
+                # datetime
+                if 'ADVANTEST DataLog' in line or 'Viewpoint DataLog' in line:
+                    all_info = [line.split(':')[-1].replace('*','').strip()]
                     multi_site = {}
                     pj_context_flag = False
                     vj_context_flag = False
@@ -116,8 +111,26 @@ class ND4Cap():
                     
                 # wafer / sample
                 if 'Wafer Name' in line:
-                    temp = [x for x in line.split(' ') if x != '']
-                    all_info += [temp[3],int(temp[-1])]
+                    try:
+                        # Robustly extract name and sample number
+                        # Format: Wafer Name = <Name> ( <Sample> )
+                        name_match = re.search(r'Wafer Name\s*=\s*(.*?)\s*\(', line)
+                        sample_match = re.search(r'\(\s*(\d+)\s*\)', line)
+                        
+                        if name_match and sample_match:
+                            wafer_name = name_match.group(1).strip()
+                            sample_num = int(sample_match.group(1))
+                            all_info += [wafer_name, sample_num]
+                        else:
+                            # Fallback if regex fails but standard split works (for simple cases)
+                            temp = [x for x in line.split(' ') if x != '']
+                            if len(temp) >= 4:
+                                all_info += [temp[3], int(temp[-1].replace('(','').replace(')',''))]
+                            else:
+                                self.logger.warning(f"Line {line_idx}: Unexpected Wafer Name format: {line}")
+
+                    except Exception as e:
+                        self.logger.warning(f"Line {line_idx}: Failed to parse Wafer Name: {line} - {e}")
                     continue
     
                 # dut
@@ -127,17 +140,23 @@ class ND4Cap():
                 elif (dut_context_flag):
                     temp = [x for x in line.split(' ') if x != '']
                     if (temp): #DUT X Y
-                        dut_assign = int(temp[0]) #get dut no
-                        multi_site[dut_assign] = all_info + temp
-                        
-                        coor_x = temp[1]
-                        coor_y = temp[2]
-                        coor_xy = 'X'+str(coor_x)+'Y'+str(coor_y)
-                        #self.die_xy[coor_xy] = all_info + temp
-                        if self.die_xy[coor_xy] == []:
-                            self.die_xy[coor_xy] = all_info + temp
+                        try:
+                            if len(temp) >= 3 and temp[0].isdigit():
+                                dut_assign = int(temp[0]) #get dut no
+                                multi_site[dut_assign] = all_info + temp
                                 
-                        all_info[2] = all_info[2]-1 #next: sample-1
+                                coor_x = temp[1]
+                                coor_y = temp[2]
+                                coor_xy = 'X'+str(coor_x)+'Y'+str(coor_y)
+                                #self.die_xy[coor_xy] = all_info + temp
+                                if self.die_xy[coor_xy] == []:
+                                    self.die_xy[coor_xy] = all_info + temp
+                                        
+                                all_info[2] = all_info[2]-1 #next: sample-1
+                            else:
+                                dut_context_flag = False # Assume end of DUT block if format mismatches
+                        except Exception as e:
+                             self.logger.warning(f"Line {line_idx}: Failed to parse DUT info: {line} - {e}")
                     else: #space line
                         dut_context_flag = False
                     continue
@@ -146,25 +165,26 @@ class ND4Cap():
                 if ('DUT :' in line) and (not cat_context_flag):
                     cat_context_flag = True
                     temp = [x for x in line.split(' ') if x != '']
-                    dut_assign = int(temp[-1]) #get dut no
+                    try:
+                        dut_assign = int(temp[-1]) #get dut no
+                    except Exception:
+                        pass # Ignore if fail, might be noise
                 elif ('Category' in line) and cat_context_flag:
                     temp = [x for x in line.split(' ') if x != '']
                     try:
                         BIN = int(temp[-1])-1 #bin-1
-                    except:
-                        BIN = 0
-                    if dut_assign in multi_site.keys(): #always max cat
-                        sample_info = multi_site[dut_assign]
-                        #self.die[sample_info[2]] = sample_info + [BIN]
-                        
-                        coor_x = sample_info[4]
-                        coor_y = sample_info[5]
-                        coor_xy = 'X'+str(coor_x)+'Y'+str(coor_y)
-                        #if (len(self.die[self.die_xy[coor_xy][2]]) != 7) and (len(self.die[self.die_xy[coor_xy][2]]) != 0):
-                        if len(self.die[self.die_xy[coor_xy][2]]) != 0 and cover_enable == True:
-                            self.die[self.die_xy[coor_xy][2]][6] = BIN
-                        else:
-                            self.die[sample_info[2]] = sample_info + [BIN]
+                        if dut_assign in multi_site.keys(): #always max cat
+                            sample_info = multi_site[dut_assign]
+                            
+                            coor_x = sample_info[4]
+                            coor_y = sample_info[5]
+                            coor_xy = 'X'+str(coor_x)+'Y'+str(coor_y)
+                            if len(self.die[self.die_xy[coor_xy][2]]) != 0 and self.cover_enable == True:
+                                self.die[self.die_xy[coor_xy][2]][6] = BIN
+                            else:
+                                self.die[sample_info[2]] = sample_info + [BIN]
+                    except Exception as e:
+                         self.logger.warning(f"Line {line_idx}: Failed to parse BIN: {line} - {e}")
                         
                     continue
                 elif (line=='') and cat_context_flag:
@@ -172,70 +192,77 @@ class ND4Cap():
                     continue
                 
                 # judge result
-                if line[0:10] == '**********': #加速判定
-                    test_item_idx = 0
-                    test_id = line.split('[')[1].split(']')[0] #抓測項編號
-                    test_id = int(test_id[5:]) #"Test 1234" -> 1234
-                    item = line.split('"')[1]
-                    #if item not in self.test_item_dic.keys(): self.test_item_dic.update(dict(zip(str(item),test_id)))
-                    temp_arr1 = [test_id,]
-                    temp_arr2 = [item,]
-                    if ('] IM' in line) or ('] VM'in line):
-                        #self.test_item_dic.update(dict(zip(temp_arr1,temp_arr2)))
-                        pass
-                    else:
-                        self.test_item_dic.update(dict(zip(temp_arr1,temp_arr2)))
-                    if (1):
-                    #if (item in self.test_items.keys()):
-                        # 測項數據起始
-                        if ('] FT FAIL' in line) or ('] FT PASS'in line): #pjudge
-                            pj_context_flag = True
-                            vj_context_flag = False
-                            maes_context_flag  = False
-                            test_item_flag = True
-                            # For single site
-                            sample_info = multi_site[dut_assign]
-                            if self.cover_enable == False:
-                                label = str(sample_info[2])+'_'+str(test_id) #sample_item
-                            elif self.cover_enable == True:
-                                label = ""
-                                coor_xy = 'X'+str(sample_info[4])+'Y'+str(sample_info[5])
-                                temp_arr = self.die_xy[coor_xy]
-                                label = str(temp_arr[2])+'_'+str(test_id)
-                            if ('PASS' in line):   self.res[label] = 0 # pat pass
-                            elif ('FAIL' in line): self.res[label] = 1 # pat fail
-                            temp_arr1 = [test_id,]
-                            temp_arr2 = [0,]
-                            temp_arr3 = ['',]
-                            self.dpin.update(dict(zip(temp_arr1,temp_arr3)))
-                            self.hlimit.update(dict(zip(temp_arr1,temp_arr2)))
-                            self.llimit.update(dict(zip(temp_arr1,temp_arr2)))
-                            temp_arr2 = ['',]
-                            self.unit.update(dict(zip(temp_arr1,temp_arr2)))
-                        elif ('] VM ' in line) or ('] IM 'in line): # VM/IM
-                            # V04
-                            pj_context_flag = False
-                            vj_context_flag = False
-                            maes_context_flag  = True
-                            test_item_flag = True
+                if line.startswith('**********'): #加速判定
+                    try:
+                        test_item_idx = 0
+                        # robust check for test id
+                        match = re.search(r'\[\s*Test\s*(\d+)\s*\]', line)
+                        if match:
+                             test_id = int(match.group(1))
+                        else:
+                             # Try fallback or skip
+                             continue 
+                             
+                        # robust check for item name
+                        item_match = re.search(r'"(.*?)"', line)
+                        item = item_match.group(1) if item_match else "Unknown"
+
+                        temp_arr1 = [test_id,]
+                        temp_arr2 = [item,]
+                        if ('] IM' in line) or ('] VM'in line):
                             pass
-                        else: #vjudge
-                            pj_context_flag = False
-                            vj_context_flag = True
-                            maes_context_flag  = False
-                            test_item_flag = True
-                    else: # 測項跳過
+                        else:
+                            self.test_item_dic.update(dict(zip(temp_arr1,temp_arr2)))
+                        
+                        # Initialize context flags
                         pj_context_flag = False
                         vj_context_flag = False
                         maes_context_flag  = False
                         test_item_flag = False
-                elif (pj_context_flag) and (line[0:6] == 'DUT   '):
+
+                        if ('] FT FAIL' in line) or ('] FT PASS'in line): #pjudge
+                            pj_context_flag = True
+                            test_item_flag = True
+                            # For single site
+                            if dut_assign in multi_site:
+                                sample_info = multi_site[dut_assign]
+                                if self.cover_enable == False:
+                                    label = str(sample_info[2])+'_'+str(test_id) #sample_item
+                                elif self.cover_enable == True:
+                                    label = ""
+                                    coor_xy = 'X'+str(sample_info[4])+'Y'+str(sample_info[5])
+                                    temp_arr = self.die_xy[coor_xy]
+                                    label = str(temp_arr[2])+'_'+str(test_id)
+                                if ('PASS' in line):   self.res[label] = 0 # pat pass
+                                elif ('FAIL' in line): self.res[label] = 1 # pat fail
+                                temp_arr1 = [test_id,]
+                                temp_arr2 = [0,]
+                                temp_arr3 = ['',]
+                                self.dpin.update(dict(zip(temp_arr1,temp_arr3)))
+                                self.hlimit.update(dict(zip(temp_arr1,temp_arr2)))
+                                self.llimit.update(dict(zip(temp_arr1,temp_arr2)))
+                                temp_arr2 = ['',]
+                                self.unit.update(dict(zip(temp_arr1,temp_arr2)))
+                        elif ('] VM ' in line) or ('] IM 'in line): # VM/IM
+                            maes_context_flag  = True
+                            test_item_flag = True
+                        else: #vjudge (assuming anything else with *** and Test ID is vjudge candidate?)
+                            # Check if it looks like vjudge start
+                            vj_context_flag = True
+                            test_item_flag = True
+                    except Exception as e:
+                        self.logger.warning(f"Line {line_idx}: Error parsing Test Header: {line} - {e}")
+                        continue
+
+                elif (pj_context_flag) and (line.startswith('DUT')):
                     test_item_idx = 1 #pjudge start
                     temp = [x for x in line.split(' ') if x != '']
-                    dut_assign = int(temp[-1]) #get dut no
-                elif (vj_context_flag) and (line[0:6] == 'TestID'):
+                    try:
+                        dut_assign = int(temp[-1]) #get dut no
+                    except: pass
+                elif (vj_context_flag) and (line.startswith('TestID')):
                     test_item_idx = 1 #vjudge start
-                elif (maes_context_flag) and (line[0:6] == 'TestID'):
+                elif (maes_context_flag) and (line.startswith('TestID')):
                     test_item_idx = 1 #IM/VM start
                 elif (not test_item_flag) or (test_item_idx==0):
                     continue
@@ -244,113 +271,128 @@ class ND4Cap():
                     test_item_idx = 0
                     continue
                 elif (pj_context_flag): #pjudge
-                    sample_info = multi_site[dut_assign]
-                    if self.cover_enable == False:
-                        label = str(sample_info[2])+'_'+str(test_id) #sample_item
-                    elif self.cover_enable == True:
-                        label = ""
-                        coor_xy = 'X'+str(sample_info[4])+'Y'+str(sample_info[5])
-                        temp_arr = self.die_xy[coor_xy]
-                        label = str(temp_arr[2])+'_'+str(test_id)
-                    temp = [x for x in line.split(' ') if x != '']
-                    if (temp[0] == 'PASS'):
-                        self.res[label] = 0 #pat pass
-                        test_item_idx += 1
-                    elif (temp):
-                        self.res[label] = 1 #pat fail
-                        test_item_idx += 1
+                    if dut_assign in multi_site:
+                        sample_info = multi_site[dut_assign]
+                        if self.cover_enable == False:
+                            label = str(sample_info[2])+'_'+str(test_id) #sample_item
+                        elif self.cover_enable == True:
+                            label = ""
+                            coor_xy = 'X'+str(sample_info[4])+'Y'+str(sample_info[5])
+                            temp_arr = self.die_xy[coor_xy]
+                            label = str(temp_arr[2])+'_'+str(test_id)
+                        temp = [x for x in line.split(' ') if x != '']
+                        if temp and (temp[0] == 'PASS'):
+                            self.res[label] = 0 #pat pass
+                            test_item_idx += 1
+                        elif temp:
+                            self.res[label] = 1 #pat fail
+                            test_item_idx += 1
                 elif (vj_context_flag): #vjduge
-                    temp = [x for x in line.split(' ') if x != '']
-                    dut_assign = int(temp[-1]) #get dut no
-                    sample_info = multi_site[dut_assign]
-                    
-                    temp_arr1 = [test_id,]
-                    temp_arr2 = ['',]
-                    self.dpin.update(dict(zip(temp_arr1,temp_arr2)))
-                    
-                    if self.cover_enable == False:
-                        label = str(sample_info[2])+'_'+str(test_id) #sample_item
-                    elif self.cover_enable == True:
-                        label = ""
-                        coor_xy = 'X'+str(sample_info[4])+'Y'+str(sample_info[5])
-                        temp_arr = self.die_xy[coor_xy]
-                        label = str(temp_arr[2])+'_'+str(test_id)
-                    temp = [x for x in line.split(' ') if x != '']
-                    if ('FAIL' in temp[1]) or ('OVERFLOW' in temp[1]) or ('ERROR' in temp[1]):
-                        #if 'OVERFLOW' or 'ERROR' in temp[1]: temp[2] = '9999'
-                        self.res[label] = self.unitTransfer(temp[2])[0] #數據儲存
+                    try:
+                        temp = [x for x in line.split(' ') if x != '']
+                        # Robust check for VJudge result line: TestID <id> <Result> <Val> <Unit> ... DUT <dut>
+                        if len(temp) < 4: continue 
+                        if not temp[-1].isdigit(): continue # Likely noise if last item isn't DUT number
+                        
+                        dut_assign = int(temp[-1]) #get dut no
+                        sample_info = multi_site[dut_assign]
+                        
                         temp_arr1 = [test_id,]
-                        temp_arr2 = [self.unitTransfer(temp[3])[0],]
-                        self.hlimit.update(dict(zip(temp_arr1,temp_arr2)))
-                        temp_arr2 = [self.unitTransfer(temp[4])[0],]
-                        self.llimit.update(dict(zip(temp_arr1,temp_arr2)))
-                        temp_arr2 = [self.unitTransfer(temp[2])[1],]
-                        self.unit.update(dict(zip(temp_arr1,temp_arr2)))
-                    else: #PASS
-                        self.res[label] = self.unitTransfer(temp[1])[0] #數據儲存
-                        temp_arr1 = [test_id,]
-                        if re.findall(r'\d+', temp[2]):
-                            temp_arr2 = [self.unitTransfer(temp[2])[0],]
-                            self.hlimit.update(dict(zip(temp_arr1,temp_arr2)))
+                        temp_arr2 = ['',]
+                        self.dpin.update(dict(zip(temp_arr1,temp_arr2)))
+                        
+                        if self.cover_enable == False:
+                            label = str(sample_info[2])+'_'+str(test_id) #sample_item
+                        elif self.cover_enable == True:
+                            label = ""
+                            coor_xy = 'X'+str(sample_info[4])+'Y'+str(sample_info[5])
+                            temp_arr = self.die_xy[coor_xy]
+                            label = str(temp_arr[2])+'_'+str(test_id)
+                        
+                        if ('FAIL' in temp[1]) or ('OVERFLOW' in temp[1]) or ('ERROR' in temp[1]):
+                            #if 'OVERFLOW' or 'ERROR' in temp[1]: temp[2] = '9999'
+                            self.res[label] = self.unitTransfer(temp[2])[0]
+                            temp_arr1 = [test_id,]
                             temp_arr2 = [self.unitTransfer(temp[3])[0],]
-                            self.llimit.update(dict(zip(temp_arr1,temp_arr2)))
-                        else: # Spec: None
-                            temp_arr2 = [temp[2],]
                             self.hlimit.update(dict(zip(temp_arr1,temp_arr2)))
-                            temp_arr2 = [temp[3],]
+                            temp_arr2 = [self.unitTransfer(temp[4])[0],]
                             self.llimit.update(dict(zip(temp_arr1,temp_arr2)))
-                        temp_arr2 = [self.unitTransfer(temp[1])[1],]
-                        self.unit.update(dict(zip(temp_arr1,temp_arr2)))
-                    test_item_idx += 1
+                            temp_arr2 = [self.unitTransfer(temp[2])[1],]
+                            self.unit.update(dict(zip(temp_arr1,temp_arr2)))
+                        else: #PASS
+                            self.res[label] = self.unitTransfer(temp[1])[0]
+                            temp_arr1 = [test_id,]
+                            if re.search(r'\d+', temp[2]):
+                                temp_arr2 = [self.unitTransfer(temp[2])[0],]
+                                self.hlimit.update(dict(zip(temp_arr1,temp_arr2)))
+                                temp_arr2 = [self.unitTransfer(temp[3])[0],]
+                                self.llimit.update(dict(zip(temp_arr1,temp_arr2)))
+                            else: # Spec: None
+                                temp_arr2 = [temp[2],]
+                                self.hlimit.update(dict(zip(temp_arr1,temp_arr2)))
+                                temp_arr2 = [temp[3],]
+                                self.llimit.update(dict(zip(temp_arr1,temp_arr2)))
+                            temp_arr2 = [self.unitTransfer(temp[1])[1],]
+                            self.unit.update(dict(zip(temp_arr1,temp_arr2)))
+                        test_item_idx += 1
+                    except Exception as e:
+                        # Log debug but don't crash
+                        pass
                 elif (maes_context_flag): #IM/VM
-                    temp = [x for x in line.split(' ') if x != '']
-                    dut_assign = int(temp[-1]) #get dut no
-                    sample_info = multi_site[dut_assign]
-                    if dut_assign != pre_dut_assign:
-                        test_item_idx = 1
-                        pre_dut_assign = dut_assign
-                    pin_name = str(temp[-2])
-                    
-                    test_id_ex = str(test_id) + '_' + str(test_item_idx)
-                    temp_arr1 = [test_id_ex,]
-                    temp_arr2 = [item,]
-                    temp_arr3 = [pin_name,]
-                    #if dut_assign == 1:
-                    self.test_item_dic.update(dict(zip(temp_arr1,temp_arr2)))
-                    self.dpin.update(dict(zip(temp_arr1,temp_arr3)))
-                    if self.cover_enable == False:
-                        label = str(sample_info[2]) + '_' + str(test_id_ex) #sample_item
-                    elif self.cover_enable == True:
-                        label = ""
-                        coor_xy = 'X' + str(sample_info[4]) + 'Y' + str(sample_info[5])
-                        temp_arr = self.die_xy[coor_xy]
-                        label = str(temp_arr[2])+'_' + str(test_id_ex)
-                    if ('FAIL' in temp[1]) or ('OVERFLOW' in temp[1]) or ('ERROR' in temp[1]):
-                        #if 'OVERFLOW' or 'ERROR' in temp[1]: temp[2] = '9999'
-                        self.res[label] = self.unitTransfer(temp[2])[0] #數據儲存
+                    try:
+                        temp = [x for x in line.split(' ') if x != '']
+                        if len(temp) < 5: continue
+                        if not temp[-1].isdigit(): continue
+
+                        dut_assign = int(temp[-1]) #get dut no
+                        sample_info = multi_site[dut_assign]
+                        if dut_assign != pre_dut_assign:
+                            test_item_idx = 1
+                            pre_dut_assign = dut_assign
+                        pin_name = str(temp[-2])
+                        
+                        test_id_ex = str(test_id) + '_' + str(test_item_idx)
                         temp_arr1 = [test_id_ex,]
-                        temp_arr2 = [self.unitTransfer(temp[3])[0],]
-                        self.hlimit.update(dict(zip(temp_arr1,temp_arr2)))
-                        temp_arr2 = [self.unitTransfer(temp[4])[0],]
-                        self.llimit.update(dict(zip(temp_arr1,temp_arr2)))
-                        temp_arr2 = [self.unitTransfer(temp[2])[1],]
-                        self.unit.update(dict(zip(temp_arr1,temp_arr2)))
-                    else: #PASS
-                        self.res[label] = self.unitTransfer(temp[1])[0] #數據儲存
-                        temp_arr1 = [test_id_ex,]
-                        if re.findall(r'\d+', temp[2]):
-                            temp_arr2 = [self.unitTransfer(temp[2])[0],]
-                            self.hlimit.update(dict(zip(temp_arr1,temp_arr2)))
+                        temp_arr2 = [item,]
+                        temp_arr3 = [pin_name,]
+                        #if dut_assign == 1:
+                        self.test_item_dic.update(dict(zip(temp_arr1,temp_arr2)))
+                        self.dpin.update(dict(zip(temp_arr1,temp_arr3)))
+                        if self.cover_enable == False:
+                            label = str(sample_info[2]) + '_' + str(test_id_ex) #sample_item
+                        elif self.cover_enable == True:
+                            label = ""
+                            coor_xy = 'X' + str(sample_info[4]) + 'Y' + str(sample_info[5])
+                            temp_arr = self.die_xy[coor_xy]
+                            label = str(temp_arr[2])+'_' + str(test_id_ex)
+                        if ('FAIL' in temp[1]) or ('OVERFLOW' in temp[1]) or ('ERROR' in temp[1]):
+                            #if 'OVERFLOW' or 'ERROR' in temp[1]: temp[2] = '9999'
+                            self.res[label] = self.unitTransfer(temp[2])[0] #數據儲存
+                            temp_arr1 = [test_id_ex,]
                             temp_arr2 = [self.unitTransfer(temp[3])[0],]
-                            self.llimit.update(dict(zip(temp_arr1,temp_arr2)))
-                        else: # Spec: None
-                            temp_arr2 = [temp[2],]
                             self.hlimit.update(dict(zip(temp_arr1,temp_arr2)))
-                            temp_arr2 = [temp[3],]
+                            temp_arr2 = [self.unitTransfer(temp[4])[0],]
                             self.llimit.update(dict(zip(temp_arr1,temp_arr2)))
-                        temp_arr2 = [self.unitTransfer(temp[1])[1],]
-                        self.unit.update(dict(zip(temp_arr1,temp_arr2)))
-                    test_item_idx += 1
+                            temp_arr2 = [self.unitTransfer(temp[2])[1],]
+                            self.unit.update(dict(zip(temp_arr1,temp_arr2)))
+                        else: #PASS
+                            self.res[label] = self.unitTransfer(temp[1])[0] #數據儲存
+                            temp_arr1 = [test_id_ex,]
+                            if re.search(r'\d+', temp[2]):
+                                temp_arr2 = [self.unitTransfer(temp[2])[0],]
+                                self.hlimit.update(dict(zip(temp_arr1,temp_arr2)))
+                                temp_arr2 = [self.unitTransfer(temp[3])[0],]
+                                self.llimit.update(dict(zip(temp_arr1,temp_arr2)))
+                            else: # Spec: None
+                                temp_arr2 = [temp[2],]
+                                self.hlimit.update(dict(zip(temp_arr1,temp_arr2)))
+                                temp_arr2 = [temp[3],]
+                                self.llimit.update(dict(zip(temp_arr1,temp_arr2)))
+                            temp_arr2 = [self.unitTransfer(temp[1])[1],]
+                            self.unit.update(dict(zip(temp_arr1,temp_arr2)))
+                        test_item_idx += 1
+                    except Exception:
+                        pass
                     
     ###################### group database and write csv ######################
     def write_csv(self):
